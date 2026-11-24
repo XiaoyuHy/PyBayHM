@@ -1,0 +1,13 @@
+target,flux,metric,units,obs_val,obs_sigma
+gpp_spring_slope,GPP,spring_slope,gC/m2/day,0.7814179357142856,0.1925067502311512
+gpp_autumn_slope,GPP,autumn_slope,gC/m2/day,-2.544939816176469,0.27958164073329067
+gpp_smoothed_max,GPP,smoothed_max,gC/m2/day,8.671493036764705,0.12133698463270812
+gpp_smoothed_min,GPP,smoothed_min,gC/m2/day,0.11624249822503771,0.03052917753579218
+le_spring_slope,LE,spring_slope,W/m2,6.537916923076924,0.6304874852171014
+le_autumn_slope,LE,autumn_slope,W/m2,-24.511310294117635,1.3124074932076317
+le_smoothed_max,LE,smoothed_max,W/m2,55.08339227941177,0.4250778726378412
+le_smoothed_min,LE,smoothed_min,W/m2,8.092866265369533,0.19467956277083945
+nee_spring_slope,NEE,spring_slope,gC/m2/day,0.2928210967032965,0.08276035480580955
+nee_autumn_slope,NEE,autumn_slope,gC/m2/day,2.0210231250000006,0.31510209316149357
+nee_smoothed_max,NEE,smoothed_max,gC/m2/day,2.7631545399476134,0.019631209486185217
+nee_smoothed_min,NEE,smoothed_min,gC/m2/day,-3.6842627824505767,0.1109531783556382
