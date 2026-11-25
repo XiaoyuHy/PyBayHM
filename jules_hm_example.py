@@ -1,6 +1,6 @@
-"""JULES History Matching — full Python workflow (replaces emuMOGP.R).
+"""JULES History Matching — full Python workflow.
 
-This script reproduces the R HM pipeline step by step:
+This script produces the Python HM pipeline step by step:
 
   1.  Define parameter ranges and load wave data
   2.  Sensitivity analysis (GAM main effects)
@@ -16,11 +16,9 @@ Usage
 -----
     python jules_hm_example.py --wave_folder wave1 --output wave1
 
-NOTE on NROY visualisation:
-    The hmer R package's wave_points() gives a bespoke pairs plot of NROY vs
-    ruled-out space.  To replicate it here you would need to call R from Python
-    (via rpy2) or use a separate R script.  This script instead saves the NROY
-    points and a parameter-density plot that you can pass to hmer separately.
+    # Resume from saved emulators (skip Step 3 fit):
+    python jules_hm_example.py --wave_folder wave1 --load_emulators --no_sensitivity
+
 """
 
 import argparse
@@ -82,7 +80,7 @@ PAR_RANGES = {
     "tupp_io":       (30,      45),
 }
 
-TARGET_NAMES = ["gpp_smoothed_max", "nee_smoothed_min", "le_smoothed_max"]
+TARGET_NAMES = ["gpp_smoothed_max", "le_smoothed_max"]
 
 # Physical justification: LE FLUXNET energy balance non-closure ~10-30%
 LE_INFLATE_FACTOR = 15.0
@@ -109,11 +107,13 @@ def parse_args():
     p.add_argument("--n_nroy",      type=int, default=1000,
                    help="NROY points to accumulate for next-wave baseline.")
     p.add_argument("--cutoff",      type=float, default=3.0)
-    p.add_argument("--n_restarts",  type=int,   default=15)
+    p.add_argument("--n_restarts",  type=int,   default=3)
     p.add_argument("--degree",      type=int,   default=1,
                    help="GP mean degree (1=linear, 0=constant).")
     p.add_argument("--no_sensitivity", action="store_true",
                    help="Skip sensitivity analysis (faster).")
+    p.add_argument("--load_emulators", action="store_true",
+                   help="Load emulators from <output>/emulators.pkl instead of fitting.")
     return p.parse_args()
 
 
@@ -149,106 +149,135 @@ def load_obs_targets(obs_csv: str) -> dict:
     return targets
 
 
-def plot_wave_points(waves: dict,
-                     param_names: list,
-                     base_path: str,
-                     p_size: float = 4.0,
-                     alpha: float = 0.5):
+def _fmt_tick(x, pos=None):
+    """Compact tick formatter for wave-points plot."""
+    if x == 0:
+        return "0"
+    if abs(x) < 0.001 or abs(x) >= 1e4:
+        return f"{x:.1e}"
+    if abs(x) < 0.1:
+        return f"{x:.3f}"
+    if abs(x) < 10:
+        return f"{x:.2f}"
+    return f"{x:.0f}"
+
+
+def plot_wave_points(waves: dict, param_names: list, base_path: str):
     """Pairs plot of parameter points coloured by wave.
 
-    Python equivalent of hmer::wave_points() — same layout and viridis-D
-    reversed colour palette.
-
-    Lower triangle : scatter of parameter pairs, one colour per wave
-    Diagonal       : KDE density for each wave
-    Upper triangle : blank (matches hmer behaviour)
-    Colour palette : viridis-D reversed (matches hmer default)
+    Matches hmer::wave_points() style:
+      - Lower triangle + diagonal only (upper triangle blank)
+      - Grey panel backgrounds with white gridlines
+      - Yellow → orange → ... → purple palette; latest wave always purple on top
+      - Overlapping semi-transparent KDE fills on diagonal
+      - Parameter names on top, bottom, left and right edges
+      - Both .png and .pdf saved
 
     Parameters
     ----------
-    waves       : dict  {label: DataFrame}
-                  e.g. {"Wave 0 (all)": all_pts, "Wave 1 (NROY)": nroy_pts}
-                  Keys become legend labels; order determines colour.
-    param_names : list of str  — which columns to plot
-    base_path   : str  output path without extension (.png and .pdf saved)
-    p_size      : float  marker size (default 4)
-    alpha       : float  marker alpha (default 0.5)
+    waves      : dict {label: DataFrame}
+                 e.g. {"Wave 0 (prior)": all_pts, "Wave 1 (NROY)": nroy_pts}
+                 Order determines colour; last entry is always purple on top.
+    param_names: list of str — which columns to plot
+    base_path  : str — output path without extension
     """
     from matplotlib.lines import Line2D
     from scipy.stats import gaussian_kde
-    import matplotlib.cm as cm
+    import matplotlib.ticker as mticker
 
-    k       = len(param_names)
-    n_waves = len(waves)
-    labels  = list(waves.keys())
-    dfs     = list(waves.values())
+    k      = len(param_names)
+    labels = list(waves.keys())
+    dfs    = list(waves.values())
+    n      = len(dfs)
 
-    # Viridis-D reversed: evenly spaced colours
-    cmap    = cm.get_cmap("viridis_r")
-    colours = [cmap(i / max(n_waves - 1, 1)) for i in range(n_waves)]
+    # Colour scheme: earlier waves yellow→orange→green, latest always purple
+    _palette = ["#F5C800", "#E87722", "#4DAF4A", "#377EB8", "#FF7F00"]
+    colours = (["#6A0DAD"] if n == 1
+               else [_palette[i % len(_palette)] for i in range(n - 1)] + ["#6A0DAD"])
+    alphas_scatter = [0.25] * (n - 1) + [0.60]
+    alphas_kde     = [0.40] * (n - 1) + [0.55]
+    sizes          = [4.0]  * (n - 1) + [5.0]
 
-    fig, axes = plt.subplots(k, k, figsize=(k * 2.2, k * 2.2))
+    cell = 1.6
+    fig, axes = plt.subplots(k, k, figsize=(k * cell, k * cell),
+                              gridspec_kw={"hspace": 0.05, "wspace": 0.05})
     if k == 1:
         axes = np.array([[axes]])
+
+    fmt = mticker.FuncFormatter(_fmt_tick)
 
     for row in range(k):
         for col in range(k):
             ax = axes[row, col]
-            ax.tick_params(labelsize=6)
+            ax.set_facecolor("#EBEBEB")
+            ax.grid(True, color="white", lw=0.5, zorder=0)
+            for spine in ax.spines.values():
+                spine.set_linewidth(0.4)
+                spine.set_color("#AAAAAA")
 
             if col > row:
-                # Upper triangle — blank
                 ax.set_visible(False)
 
             elif row == col:
-                # Diagonal — KDE density per wave
+                # Diagonal — overlapping KDE fills
                 p = param_names[row]
                 for i, df in enumerate(dfs):
                     v = df[p].dropna().values
                     if len(v) > 1:
                         try:
                             kde = gaussian_kde(v)
-                            xs  = np.linspace(v.min(), v.max(), 200)
-                            ax.plot(xs, kde(xs), color=colours[i], lw=1.5)
-                            ax.fill_between(xs, kde(xs), alpha=0.15,
-                                            color=colours[i])
+                            xs  = np.linspace(v.min(), v.max(), 300)
+                            ys  = kde(xs)
+                            ax.fill_between(xs, ys, alpha=alphas_kde[i],
+                                            color=colours[i], zorder=i + 1)
+                            ax.plot(xs, ys, color=colours[i], lw=1.0, zorder=i + 1)
                         except Exception:
                             pass
                 ax.set_yticks([])
 
             else:
-                # Lower triangle — scatter
-                xp = param_names[col]
-                yp = param_names[row]
+                # Lower triangle — scatter, oldest first so latest is on top
+                xp, yp = param_names[col], param_names[row]
                 for i, df in enumerate(dfs):
                     ax.scatter(df[xp].values, df[yp].values,
-                               s=p_size, color=colours[i],
-                               alpha=alpha, linewidths=0, rasterized=True)
+                               s=sizes[i], c=colours[i],
+                               alpha=alphas_scatter[i],
+                               linewidths=0, rasterized=True, zorder=i + 1)
 
-            # Axis labels on outer edges only
-            if row == k - 1:
-                ax.set_xlabel(param_names[col], fontsize=7)
-            else:
+            ax.xaxis.set_major_formatter(fmt)
+            ax.yaxis.set_major_formatter(fmt)
+            ax.xaxis.set_major_locator(mticker.MaxNLocator(nbins=3, prune="both"))
+            ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=3, prune="both"))
+            ax.tick_params(labelsize=4.5, length=2, width=0.4)
+            if row < k - 1:
                 ax.set_xticklabels([])
-            if col == 0 and row != col:
-                ax.set_ylabel(param_names[row], fontsize=7)
-            else:
+            if col > 0:
                 ax.set_yticklabels([])
 
-    # Legend
-    legend_handles = [
-        Line2D([0], [0], marker="o", color="w", markerfacecolor=colours[i],
-               markersize=6, label=labels[i])
-        for i in range(n_waves)
-    ]
-    fig.legend(handles=legend_handles, loc="upper right",
-               fontsize=8, frameon=True, title="Wave")
+    # Parameter names: top + bottom x, left + right y
+    for col in range(k):
+        axes[0, col].set_title(param_names[col], fontsize=6, pad=3)
+        axes[k - 1, col].set_xlabel(param_names[col], fontsize=6, labelpad=3)
+    for row in range(k):
+        if row != 0:
+            axes[row, 0].set_ylabel(param_names[row], fontsize=6, labelpad=3)
+        axes[row, k - 1].yaxis.set_label_position("right")
+        axes[row, k - 1].set_ylabel(param_names[row], fontsize=6,
+                                     rotation=270, labelpad=8, va="bottom")
 
-    fig.suptitle("Wave Points Location", fontsize=11, y=1.01)
-    plt.tight_layout()
+    handles = [
+        Line2D([0], [0], marker="o", color="w",
+               markerfacecolor=colours[i], markersize=7, label=labels[i])
+        for i in range(n)
+    ]
+    fig.legend(handles=handles, loc="upper right", fontsize=7,
+               frameon=True, title="Wave", title_fontsize=7,
+               borderpad=0.6, handletextpad=0.4,
+               bbox_to_anchor=(0.99, 0.99))
+    fig.suptitle("Wave Points Location", fontsize=10, y=1.002)
+
     _save_fig(fig, base_path)
     print(f"  Wave points plot saved: {base_path}.png / .pdf")
-
 
 
 # ===========================================================================
@@ -262,7 +291,7 @@ def main():
     out_folder  = args.output or wave_folder
     os.makedirs(out_folder, exist_ok=True)
 
-    # Default file paths (match R script conventions)
+    # Default file paths
     data_csv = args.data_csv or os.path.join(
         wave_folder,
         f"IT_Col_comprehensive_metrics_with_seasonal_demeaned_nee_{os.path.basename(wave_folder)}.csv"
@@ -285,7 +314,6 @@ def main():
     X_all = pd.concat([X_train, X_test], ignore_index=True)
     y_all = pd.concat([y_train, y_test], ignore_index=True)
 
-    # Save inputs for wave tracking
     X_all.to_csv(os.path.join(out_folder, "inputs.csv"), index=False)
 
     # ------------------------------------------------------------------
@@ -309,19 +337,23 @@ def main():
         print("\n=== Step 2: Sensitivity analysis — skipped ===")
 
     # ------------------------------------------------------------------
-    # 3. Fit GP emulators
+    # 3. Fit GP emulators (or load from file)
     # ------------------------------------------------------------------
-    print("\n=== Step 3: Fit GP emulators ===")
-    emulators = fit_wave_emulators(
-        X_train, y_train, PAR_RANGES, TARGET_NAMES,
-        degree=args.degree, rbf=False, n_restarts=args.n_restarts
-    )
-
-    # Save emulators
     emu_path = os.path.join(out_folder, "emulators.pkl")
-    with open(emu_path, "wb") as f:
-        pickle.dump(emulators, f)
-    print(f"  Emulators saved: {emu_path}")
+    if args.load_emulators and os.path.exists(emu_path):
+        print("\n=== Step 3: Load emulators (skipping fit) ===")
+        with open(emu_path, "rb") as f:
+            emulators = pickle.load(f)
+        print(f"  Emulators loaded: {emu_path}")
+    else:
+        print("\n=== Step 3: Fit GP emulators ===")
+        emulators = fit_wave_emulators(
+            X_train, y_train, PAR_RANGES, TARGET_NAMES,
+            degree=args.degree, rbf=False, n_restarts=args.n_restarts
+        )
+        with open(emu_path, "wb") as f:
+            pickle.dump(emulators, f)
+        print(f"  Emulators saved: {emu_path}")
 
     # ------------------------------------------------------------------
     # 4. LOO validation plots
@@ -332,13 +364,10 @@ def main():
     for t_name, gp in emulators.items():
         print(f"  {t_name}")
         mu_loo, var_loo = loo_predictions(gp)
-
-        # LOO vs simulator scatter
         plot_insample(
             y_train[t_name].values, mu_loo, var_loo,
             os.path.join(out_folder, f"loo_insample_{t_name}")
         )
-        # LOO per-parameter panels
         plot_loo(
             gp, X_train_scaled, y_train[t_name].values,
             PARAM_NAMES,
@@ -352,8 +381,6 @@ def main():
     if obs_csv and os.path.exists(obs_csv):
         targets = load_obs_targets(obs_csv)
     else:
-        # Fallback: use median ± 10% of ensemble range as dummy targets
-        # so the script can run end-to-end for testing without an obs file.
         print(f"  WARNING: obs CSV not found ({obs_csv}).")
         print("  Using dummy targets: median ± 10% of ensemble range.")
         print("  Replace with real observations for a meaningful HM run.")
@@ -370,7 +397,6 @@ def main():
         pct = abs(t['sigma'] / t['val']) * 100 if t['val'] != 0 else np.nan
         print(f"  {name:<30s} {t['val']:>10.4f}  {t['sigma']:>10.4f}  {pct:>7.1f}%")
 
-    # Check obs vs ensemble range
     print(f"\n  {'Target':<30s} {'obs':>8s}  {'sim_min':>8s}  {'sim_max':>8s}  in_range?")
     print("  " + "-" * 68)
     for name in TARGET_NAMES:
@@ -385,15 +411,13 @@ def main():
     # ------------------------------------------------------------------
     print("\n=== Step 6: Space removal ===")
 
-    # Quick test on a small LHS sample
     test_candidates = generate_lhs_design(20000, PAR_RANGES, PARAM_NAMES)
     X_test_scaled   = scale_inputs(test_candidates, PAR_RANGES).values
     impl_test        = all_implausibilities(emulators, X_test_scaled, targets)
 
-    cutoff_sweep(impl_test, label="all 3 targets, original sigma")
+    cutoff_sweep(impl_test, label="all 2 targets, original sigma")
     per_target_pass_rates(impl_test, cutoff=args.cutoff)
 
-    # Inflate LE sigma (physically motivated: energy balance non-closure)
     print(f"\n  Inflating le_smoothed_max sigma × {LE_INFLATE_FACTOR}")
     targets_inf = inflate_target_sigma(targets, "le_smoothed_max", LE_INFLATE_FACTOR)
 
@@ -415,8 +439,6 @@ def main():
     nroy_points.to_csv(os.path.join(out_folder, "nroy_points.csv"), index=False)
     print(f"\n  NROY points saved: {len(nroy_points)}")
 
-    # Save per-target implausibility scores for the full test_candidates set
-    # (used by diagnostics.py for James's individual-NROY analysis)
     impl_save = impl_inf.copy()
     impl_save.insert(0, "nroy_combined", nroy_mask(impl_inf, cutoff=args.cutoff))
     for t_name in TARGET_NAMES:
@@ -429,8 +451,9 @@ def main():
     # 8. Select next-wave run points (maximin)
     # ------------------------------------------------------------------
     print(f"\n=== Step 8: Select {args.n_runs} wave run points (maximin) ===")
+    n_baseline = min(1000, max(0, len(nroy_points) - args.n_runs))
     run_points, baseline = select_wave_points(
-        nroy_points, args.n_runs, PAR_RANGES, n_baseline=1000
+        nroy_points, args.n_runs, PAR_RANGES, n_baseline=n_baseline
     )
 
     next_wave = os.path.basename(wave_folder).replace(
@@ -448,7 +471,6 @@ def main():
     # ------------------------------------------------------------------
     print("\n=== Step 9: Diagnostic plots ===")
 
-    # Implausibility distributions
     impl_all = all_implausibilities(
         emulators,
         scale_inputs(test_candidates, PAR_RANGES).values,
@@ -473,12 +495,11 @@ def main():
     _save_fig(fig, os.path.join(out_folder, "implausibility_distributions"))
     print("  Implausibility distributions saved.")
 
-
-    # Wave points pairs plot — Python equivalent of hmer::wave_points()
+    # Wave points pairs plot — prior space vs Wave 1 NROY
     nroy_idx    = test_candidates.index[mask_all]
     nroy_subset = test_candidates.loc[nroy_idx].reset_index(drop=True)
     plot_wave_points(
-        waves={"Wave 0 (all)": test_candidates, "Wave 1 (NROY)": nroy_subset},
+        waves={"Wave 0 (prior)": test_candidates, "Wave 1 (NROY)": nroy_subset},
         param_names=PARAM_NAMES,
         base_path=os.path.join(out_folder, "nroy_wave_points")
     )
