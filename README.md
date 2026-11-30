@@ -34,15 +34,16 @@ A brief description of the files in each folder is given below.
 
 ### `history_matching/`
 
-`history_matching/data_tools.py`: Python equivalents of `dataTools.R` — `convert_design_to_input`, `scale_inputs`, `unscale_inputs`, `generate_lhs_design`, `maximin`.  
+`history_matching/data_tools.py`: data utilities — `convert_design_to_input`, `scale_inputs`, `unscale_inputs`, `generate_lhs_design`, `maximin`.  
 `history_matching/implausibility.py`: core HM calculations — `implausibility_scores`, `all_implausibilities`, `nroy_mask`, `cutoff_sweep`, `per_target_pass_rates`, `inflate_target_sigma`.  
 `history_matching/wave.py`: wave management — `fit_wave_emulators`, `space_removal`, `iterative_space_removal`, `select_wave_points`.  
 `history_matching/sensitivity.py`: GAM-based main-effects sensitivity analysis — `main_effects`, `sensitivity_rankings`, `plot_main_effects`. Requires `pygam`.
 
 ### Top-level scripts
 
-`jules_emulation_example.py`: fit and validate a single GP emulator on JULES wave data, with leave-one-out (LOO) diagnostic plots.  
-`jules_hm_example.py`: full multi-output HM workflow replacing `emuMOGP.R` — sensitivity analysis, emulator fitting, LOO validation, space removal, iterative NROY accumulation, and maximin design selection.  
+`jules_emulation_example.py`: fit and validate a single GP emulator on a random sample from the wave CSV, with leave-one-out (LOO) diagnostic plots. Used as a lightweight worked example and imported by `jules_hm_example.py` for its plotting utilities.  
+`jules_hm_example.py`: full multi-output HM workflow — sensitivity analysis, emulator fitting (or loading from file), LOO validation, space removal, iterative NROY accumulation, maximin design selection, and wave-points visualisation.  
+`diagnostics.py`: post-wave diagnostic plots — GPP/LE density comparisons, scatter plots, and per-target NROY analysis.  
 `test_single_output.py`: minimal single-output test — fit one GP to any target column in a wave CSV, run LOO validation, and save diagnostic plots.
 
 ---
@@ -85,12 +86,29 @@ Optional arguments:
 --output     output folder for plots (default: test_output)
 ```
 
-### Full emulation example
+### Single-output emulation example
 
-To fit and validate a single-output GP emulator with LOO plots:
+To fit and validate a single-output GP emulator on 50 random samples from the wave CSV:
 
 ```
-python jules_emulation_example.py --data_csv wave1/my_wave1.csv --output wave1
+python jules_emulation_example.py \
+    --wave_csv wave1/IT_Col_comprehensive_metrics_with_seasonal_demeaned_nee_wave1.csv \
+    --target gpp_smoothed_max \
+    --n_sample 50 \
+    --output wave1
+```
+
+Optional arguments:
+
+```
+--wave_csv   wave ensemble CSV (default: wave1/IT_Col_...wave1.csv)
+--target     output column to emulate (default: gpp_smoothed_max)
+--n_sample   number of random rows to sample (default: 50)
+--seed       random seed for reproducible sampling (default: 80)
+--rbf        True = isotropic RBF kernel; False = ARD (default: True)
+--degree     GP mean degree: 0 = constant, 1 = linear (default: 0)
+--n_restarts number of hyperparameter optimisation restarts (default: 3)
+--output     output folder for plots and emulator pickle (default: ./output)
 ```
 
 ### Full HM workflow
@@ -101,13 +119,50 @@ To run the complete multi-output HM pipeline:
 python jules_hm_example.py --wave_folder wave1 --output wave1
 ```
 
+To skip emulator fitting and load previously saved emulators:
+
+```
+python jules_hm_example.py --wave_folder wave1 --load_emulators --no_sensitivity
+```
+
 This runs all nine steps, saves emulators as `.pkl` files, writes the NROY points to `nroy_points.csv`, and saves the next-wave design to `inputsWave2.csv`.
+
+Optional arguments:
+
+```
+--wave_folder    folder containing wave CSV data (default: wave1)
+--data_csv       wave ensemble CSV (defaults to <wave_folder>/IT_Col_...wave1.csv)
+--obs_csv        observed targets CSV (defaults to <wave_folder>/IT-Col_obs_...csv)
+--output         output folder (defaults to <wave_folder>)
+--n_train        number of training points (default: 200)
+--n_runs         number of next-wave run points to select (default: 250)
+--n_nroy         NROY points to accumulate (default: 1000)
+--cutoff         implausibility cutoff (default: 3.0)
+--n_restarts     GP hyperparameter optimisation restarts (default: 3)
+--degree         GP mean degree: 0 = constant, 1 = linear (default: 1)
+--no_sensitivity skip sensitivity analysis
+--load_emulators load emulators from <output>/emulators.pkl instead of fitting
+```
+
+### Diagnostics
+
+To produce post-wave diagnostic plots after Wave 1:
+
+```
+python diagnostics.py \
+    --wave1_csv  wave1/IT_Col_comprehensive_metrics_with_seasonal_demeaned_nee_wave1.csv \
+    --impl_csv   wave1/implausibility_scores.csv \
+    --obs_csv    wave1/IT-Col_obs_seasonal_metrics_uncertainty_monthly_percentiles_demeaned_nee.csv \
+    --output     wave1
+```
+
+This saves `diag_gpp_density.png`, `diag_gpp_le_scatter.png`, and `diag_individual_nroy.png` to the output folder.
 
 ---
 
 ## Configuration
 
-At the top of `jules_hm_example.py` and `test_single_output.py`, edit the following to match your experiment:
+At the top of `jules_hm_example.py`, `jules_emulation_example.py`, and `test_single_output.py`, edit the following to match your experiment:
 
 `PARAM_NAMES`: list of parameter column names in your wave CSV.  
 `PAR_RANGES`: dict of `{param_name: (lower, upper)}` physical ranges.  
@@ -151,7 +206,7 @@ Multi-output emulation trains one independent GP per target. NROY status require
 
 Space removal proceeds iteratively: large batches of LHS candidates are generated and filtered until the required number of NROY points is accumulated. Next-wave run points are selected from the NROY set using a greedy maximin algorithm to maximise space-filling.
 
-**NROY visualisation:** the HM script produces a pairs plot with scatter on the lower triangle, KDE density on the diagonal, and blank upper triangle. Points are coloured per wave using the viridis-D reversed palette. The plot is saved as `nroy_wave_points.png` and `nroy_wave_points.pdf`.
+**NROY visualisation:** the HM script produces a pairs plot with scatter on the lower triangle, KDE density on the diagonal, and blank upper triangle. Earlier waves are coloured yellow to orange; the latest wave is always purple on top. The plot is saved as `nroy_wave_points.png` and `nroy_wave_points.pdf`.
 
 ---
 
@@ -163,7 +218,7 @@ Sensitivity analysis uses GAM-based main effects: for each parameter `i` and tar
 Var(GAM fitted values) / Var(y_j)
 ```
 
-This is equivalent to the sensitivity loop in the R script. Requires `pygam` (`pip install pygam`).
+Requires `pygam` (`pip install pygam`).
 
 ---
 
@@ -209,15 +264,18 @@ The parameter ranges `PAR_RANGES` must cover the full prior input space used to 
 
 `jules_hm_example.py` saves the following to the specified output folder:
 
+`inputs.csv`: all ensemble input parameter values used in the wave.  
 `sensitivity_main_effects.png/.pdf`: bar charts of GAM main effects per target.  
+`sensitivity_rankings.csv`: parameter sensitivity rankings per target.  
 `loo_insample_<target>.png/.pdf`: LOO in-sample prediction scatter plots.  
 `loo_params_<target>.png/.pdf`: LOO residual plots per input parameter.  
-`emulators.pkl`: fitted GP emulator objects (one per target).  
+`emulators.pkl`: fitted GP emulator objects (one per target); reload with `--load_emulators` to skip refitting.  
+`implausibility_scores.csv`: implausibility scores for 20,000 LHS candidates across all targets.  
 `nroy_points.csv`: NROY parameter points after space removal.  
-`nroy_wave_points.png/.pdf`: parameter pairs plot coloured by wave.  
-`nroy_parameter_space.png/.pdf`: parameter density plots — all / NROY / ruled-out.  
-`inputsWave2.csv`: next-wave training + validation design points (maximin selected).  
-`baseline_points.csv`: remaining NROY baseline for subsequent waves.
+`nroy_wave_points.png/.pdf`: parameter pairs plot coloured by wave (prior space in yellow, NROY in purple).  
+`implausibility_distributions.png/.pdf`: histograms of implausibility scores per target.  
+`inputsWave2.csv`: next-wave design points selected by maximin from the NROY set.  
+`baseline_samples.csv`: remaining NROY baseline retained for subsequent waves.
 
 ---
 
