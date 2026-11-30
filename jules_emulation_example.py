@@ -85,7 +85,7 @@ def parse_args():
                    help="Target output column to emulate.")
     p.add_argument("--seed",       type=int,  default=80,
                    help="Random seed for reproducible sampling.")
-    p.add_argument("--output",     type=str,  default="./output",
+    p.add_argument("--output",     type=str,  default="wave1/emulator_example",
                    help="Output folder (created if it does not exist).")
     p.add_argument("--rbf",        type=lambda s: s.lower() == "true",
                    default=True,
