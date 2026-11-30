@@ -464,11 +464,10 @@ def main():
 		nroy_points, args.n_runs, PAR_RANGES, n_baseline=n_baseline
 	)
 
-	next_wave = os.path.basename(wave_folder).replace(
-		wave_folder[-1], str(int(wave_folder[-1]) + 1)
-		if wave_folder[-1].isdigit() else "2"
-	)
-	run_csv = os.path.join(out_folder, f"inputsWave{next_wave[-1]}.csv")
+	base = os.path.basename(wave_folder)
+    digit = ''.join(filter(str.isdigit, base))
+    next_num = int(digit) + 1 if digit else 2
+    run_csv = os.path.join(out_folder, f"inputsWave{next_num}.csv")
 	run_points.to_csv(run_csv, index=False)
 	baseline.to_csv(os.path.join(out_folder, "baseline_samples.csv"), index=False)
 	print(f"  Run points saved:   {run_csv}")
