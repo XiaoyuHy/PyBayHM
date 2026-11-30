@@ -465,9 +465,9 @@ def main():
 	)
 
 	base = os.path.basename(wave_folder)
-    digit = ''.join(filter(str.isdigit, base))
-    next_num = int(digit) + 1 if digit else 2
-    run_csv = os.path.join(out_folder, f"inputsWave{next_num}.csv")
+	digit = ''.join(filter(str.isdigit, base))
+	next_num = int(digit) + 1 if digit else 2
+	run_csv = os.path.join(out_folder, f"inputsWave{next_num}.csv")
 	run_points.to_csv(run_csv, index=False)
 	baseline.to_csv(os.path.join(out_folder, "baseline_samples.csv"), index=False)
 	print(f"  Run points saved:   {run_csv}")
