@@ -357,7 +357,7 @@ def main():
 		print("\n=== Step 3: Fit GP emulators ===")
 		emulators = fit_wave_emulators(
 			X_train, y_train, PAR_RANGES, TARGET_NAMES,
-			degree=args.degree, rbf=False, n_restarts=args.n_restarts
+			degree=args.degree, rbf=True, n_restarts=args.n_restarts
 		)
 		with open(emu_path, "wb") as f:
 			pickle.dump(emulators, f)

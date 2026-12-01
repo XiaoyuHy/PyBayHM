@@ -59,9 +59,9 @@ def parse_args():
                    help="Wave ensemble CSV file.")
     p.add_argument("--target",     type=str, default=TARGET,
                    help=f"Output column to emulate (default: {TARGET}).")
-    p.add_argument("--n_train",    type=int, default=200,
+    p.add_argument("--n_train",    type=int, default=100,
                    help="Number of training rows (default: 200).")
-    p.add_argument("--n_restarts", type=int, default=15)
+    p.add_argument("--n_restarts", type=int, default=3)
     p.add_argument("--degree",     type=int, default=1,
                    help="GP mean degree: 0=const, 1=linear (default).")
     p.add_argument("--output",     type=str, default="test_output",
@@ -101,7 +101,7 @@ def main():
     print(f"\nFitting GP (degree={args.degree}, ARD kernel, restarts={args.n_restarts}) ...")
     import time
     t0 = time.time()
-    gp = GPEmulator(X_scaled, y_train, degree=args.degree, rbf=False)
+    gp = GPEmulator(X_scaled, y_train, degree=args.degree, rbf=True)
     gp = fit_GP(gp, n_restarts=args.n_restarts)
     print(f"  Done in {time.time()-t0:.1f}s")
 
