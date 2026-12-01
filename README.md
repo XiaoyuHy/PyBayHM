@@ -208,6 +208,12 @@ Space removal proceeds iteratively: large batches of LHS candidates are generate
 
 **NROY visualisation:** the HM script produces a pairs plot with scatter on the lower triangle, KDE density on the diagonal, and blank upper triangle. Earlier waves are coloured yellow to orange; the latest wave is always purple on top. The plot is saved as `nroy_wave_points.png` and `nroy_wave_points.pdf`.
 
+**Cutoff selection and model discrepancy**
+
+The implausibility cutoff (default: 3.0) controls how strictly candidates are ruled out. The toolkit provides a `cutoff_sweep()` function that prints pass-rates across a range of cutoffs, which is a practical starting point for calibration: run the sweep, inspect how much of the input space survives at different thresholds, and adjust accordingly. For a first wave, a cutoff of 3.0 is a standard choice grounded in Pukelsheim's three-sigma rule, but if NROY space collapses too aggressively — for example because the simulator cannot closely reproduce observations even with well-chosen parameters — raising the cutoff to 3.5 or 4.0 is a reasonable pragmatic response.
+
+A more principled treatment of this issue is model discrepancy: an explicit term `sigma_d` added to the implausibility denominator to account for the fact that no parameter setting will make an imperfect model match observations exactly. Model discrepancy is not currently modelled in this toolkit. The observation uncertainty inflation (e.g. `LE_INFLATE_FACTOR`) applied here serves a related purpose — correcting for known underestimation of `sigma_obs` in FLUXNET energy balance data — but is not a substitute for a fully specified discrepancy term. Incorporating model discrepancy as a structured component of the implausibility calculation is planned for a future version.
+
 ---
 
 ## Sensitivity analysis
